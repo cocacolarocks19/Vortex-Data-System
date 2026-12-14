@@ -1,17 +1,10 @@
 local Config = {
-	StoreName = "VortexPlayerData_v1",
+	StoreName = "DefaultDataTemplate",
 	KeyPrefix = "Player_",
 	RemoteName = "DataSystemProfileSync",
+	AdminRemoteName = "DataSystemAdminInspect",
 	SaveInterval = 120,
-	DefaultProfile = {
-		Cash = 500,
-		StormPoints = 0,
-		UnlockedVehicles = { "StarterTruck" },
-		Settings = {
-			RadarAudio = true,
-			CameraShake = true,
-		},
-	},
+	DefaultProfile = {},
 }
 
 function Config.deepCopy(value)
@@ -25,6 +18,12 @@ function Config.deepCopy(value)
 	return copy
 end
 
+function Config.setDefaultProfile(customTemplate)
+	if type(customTemplate) == "table" then
+		Config.DefaultProfile = Config.deepCopy(customTemplate)
+	end
+end
+
 function Config.reconcile(template, current)
 	for key, defaultVal in pairs(template) do
 		if current[key] == nil then
@@ -34,6 +33,44 @@ function Config.reconcile(template, current)
 		end
 	end
 	return current
+end
+
+function Config.validateAgainstTemplate(template, data)
+	if type(data) ~= "table" then
+		return false, "Profile is not a table"
+	end
+
+	for key, expectedVal in pairs(template) do
+		local actualVal = data[key]
+		local expectedType = type(expectedVal)
+
+		if type(actualVal) ~= expectedType then
+			return false, "Invalid type for key '" .. tostring(key) .. "' (expected " .. expectedType .. ")"
+		end
+
+		if expectedType == "number" then
+			if actualVal ~= actualVal or actualVal == math.huge or actualVal == -math.huge or actualVal < 0 then
+				return false, "Invalid numeric value for '" .. tostring(key) .. "'"
+			end
+		elseif expectedType == "table" then
+			-- Validate nested dictionary keys if template defines named keys
+			local isDict = false
+			for subKey in pairs(expectedVal) do
+				if type(subKey) == "string" then
+					isDict = true
+					break
+				end
+			end
+			if isDict then
+				local ok, reason = Config.validateAgainstTemplate(expectedVal, actualVal)
+				if not ok then
+					return false, reason
+				end
+			end
+		end
+	end
+
+	return true
 end
 
 return Config
