@@ -2,33 +2,30 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local DataSystem = script.Parent
 local Config = require(DataSystem.Config)
+local GuiCreator = require(DataSystem.GuiCreator)
+
+local Client = {}
 
 local currentProfile = Config.deepCopy(Config.DefaultProfile)
 local listeners = {}
 local initialized = false
 
 local function fireListeners()
+	local snapshot = Config.deepCopy(currentProfile)
 	for _, callback in ipairs(listeners) do
-		local ok, err = pcall(callback, currentProfile)
-		if not ok then
-			warn("[DataSystem.client]: Listener error: " .. tostring(err))
-		end
+		task.spawn(callback, snapshot)
 	end
 end
 
-local Client = {}
-
 function Client.getProfile()
-	return currentProfile
+	return Config.deepCopy(currentProfile)
 end
 
 function Client.setProfile(newProfile)
-	if type(newProfile) == "table" then
-		currentProfile = Config.reconcile(Config.DefaultProfile, Config.deepCopy(newProfile))
-	else
-		currentProfile = Config.deepCopy(Config.DefaultProfile)
+	if type(newProfile) ~= "table" then
+		return
 	end
-
+	currentProfile = Config.reconcile(Config.DefaultProfile, Config.deepCopy(newProfile))
 	fireListeners()
 end
 
@@ -44,9 +41,17 @@ function Client.init()
 	end
 	initialized = true
 
-	local remote = ReplicatedStorage:WaitForChild(Config.RemoteName)
-	remote.OnClientEvent:Connect(function(profilePayload)
-		Client.setProfile(profilePayload)
+	local syncRemote = ReplicatedStorage:FindFirstChild(Config.RemoteName)
+		or ReplicatedStorage:WaitForChild(Config.RemoteName, 10)
+
+	if syncRemote and syncRemote:IsA("RemoteEvent") then
+		syncRemote.OnClientEvent:Connect(function(profileSnapshot)
+			Client.setProfile(profileSnapshot)
+		end)
+	end
+
+	task.spawn(function()
+		GuiCreator.init()
 	end)
 end
 
